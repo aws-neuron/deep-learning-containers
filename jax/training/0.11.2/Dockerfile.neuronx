@@ -1,6 +1,12 @@
 ARG BUILD_STAGE=prod
 
-FROM public.ecr.aws/docker/library/ubuntu:26.04 AS base
+FROM public.ecr.aws/docker/library/ubuntu:26.04 AS base-amd64
+LABEL com.amazonaws.ml.engines.sagemaker.dlc.arch.x86="true"
+
+FROM public.ecr.aws/docker/library/ubuntu:26.04 AS base-arm64
+LABEL com.amazonaws.ml.engines.sagemaker.dlc.arch.arm64="true"
+
+FROM base-${TARGETARCH} AS base
 
 LABEL dlc_major_version="1"
 LABEL maintainer="Amazon AI"
@@ -10,11 +16,10 @@ LABEL org.opencontainers.image.description="AWS Neuron Deep Learning Container f
 # SageMaker DLC identification labels. Read by SageMaker/JumpStart tooling to
 # identify the container's accelerator, framework, runtime, and OS.
 LABEL com.amazonaws.ml.engines.sagemaker.dlc.device.neuron="true"
-LABEL com.amazonaws.ml.engines.sagemaker.dlc.arch.x86="true"
 LABEL com.amazonaws.ml.engines.sagemaker.dlc.python.py314="true"
 LABEL com.amazonaws.ml.engines.sagemaker.dlc.os.ubuntu26-04="true"
 LABEL com.amazonaws.ml.engines.sagemaker.dlc.job.training="true"
-LABEL com.amazonaws.ml.engines.sagemaker.dlc.framework.jax.0-10-0="true"
+LABEL com.amazonaws.ml.engines.sagemaker.dlc.framework.jax.0-11-2="true"
 
 # Keep apt non-interactive so tzdata's timezone/region prompt can't stall the build
 ARG DEBIAN_FRONTEND=noninteractive
@@ -118,7 +123,7 @@ RUN wget -q https://www.python.org/ftp/python/$PYTHON_VERSION/Python-$PYTHON_VER
  && rm -rf ~/.cache/pip/*
 
 # Install AWS CLI
-RUN curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip" \
+RUN curl -fL "https://awscli.amazonaws.com/awscli-exe-linux-$(uname -m).zip" -o "awscliv2.zip" \
  && unzip awscliv2.zip \
  && ./aws/install \
  && rm -rf awscliv2.zip aws
@@ -170,9 +175,23 @@ RUN HOME_DIR=/root \
  && rm -rf ${HOME_DIR}/oss_compliance* \
  && rm -rf /tmp/tmp*
 
-# Setting up APT and PIP repo for neuron artifacts
 ARG NEURON_APT_REPO=apt.repos.neuron.amazonaws.com
 ARG NEURON_PIP_REPO=pip.repos.neuron.amazonaws.com
+
+FROM base AS repo-arm64
+ARG NEURON_APT_REPO
+ARG NEURON_PIP_REPO
+ARG PYPI_SIMPLE_URL
+RUN --mount=type=secret,id=neuron_repo,required=true \
+    --mount=type=bind,from=private,source=jax_aarch64.sh,target=/run/jax_aarch64.sh,ro \
+    --mount=type=tmpfs,target=/run/jax-build \
+    bash /run/jax_aarch64.sh install
+
+FROM base AS sdk-base
+ARG NEURON_APT_REPO
+ARG NEURON_PIP_REPO
+
+# Setting up APT and PIP repo for neuron artifacts
 RUN --mount=type=secret,id=neuron_repo \
     mkdir -p /etc/apt/keyrings \
  && echo "deb [signed-by=/etc/apt/keyrings/neuron.gpg] https://${NEURON_APT_REPO} jammy main" > /etc/apt/sources.list.d/neuron.list \
@@ -189,7 +208,7 @@ ARG NEURONX_JAX_TRAINING_VERSION=0.11.2.1.0.15910+3e4f5b5c
 ARG NKI_VERSION=0.8.0+44686950052.g5b291982
 ARG NEURON_AGENTIC_DEVELOPMENT_VERSION=1.5
 
-FROM base AS repo
+FROM sdk-base AS repo-amd64
 
 # Install Neuron components from the apt and pip repos (latest versions)
 RUN --mount=type=secret,id=neuron_repo \
@@ -221,12 +240,20 @@ RUN --mount=type=secret,id=neuron_repo \
    --extra-index-url ${PYPI_SIMPLE_URL} \
    --trusted-host ${NEURON_PIP_REPO} \
    neuronx-cc \
-   jax-neuronx \
+   'jax-neuronx>=0.11.2,<0.11.3' \
+   jax==0.11.2 \
+   jaxlib==0.11.2 \
    nki \
    neuron_agentic_development \
  && rm -rf ~/.cache/pip/*
 
-FROM base AS prod
+FROM repo-${TARGETARCH} AS repo
+
+FROM base-arm64 AS prod-arm64
+RUN echo "JAX ARM builds require BUILD_STAGE=repo and authenticated Neuron artifacts." >&2 \
+ && exit 1
+
+FROM sdk-base AS prod-amd64
 
 # Install Neuron components from the apt and pip repos
 RUN --mount=type=secret,id=neuron_repo \
@@ -262,6 +289,8 @@ RUN --mount=type=secret,id=neuron_repo \
    nki==$NKI_VERSION \
    neuron_agentic_development==$NEURON_AGENTIC_DEVELOPMENT_VERSION \
  && rm -rf ~/.cache/pip/*
+
+FROM prod-${TARGETARCH} AS prod
 
 FROM ${BUILD_STAGE} AS final
 

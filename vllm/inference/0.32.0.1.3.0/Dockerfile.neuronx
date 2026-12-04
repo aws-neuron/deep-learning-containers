@@ -1,5 +1,6 @@
 ARG BUILD_STAGE=prod
 ARG TARGETARCH
+ARG TORCH_CPU_INDEX_URL="https://download.pytorch.org/whl/cpu"
 
 FROM public.ecr.aws/docker/library/ubuntu:26.04 AS base-amd64
 LABEL com.amazonaws.ml.engines.sagemaker.dlc.arch.x86="true"
@@ -31,7 +32,7 @@ ARG PIP=pip3
 ARG PYTHON=python3.14
 ARG PYTHON_VERSION=3.14.7
 ARG PYPI_SIMPLE_URL="https://pypi.org/simple/"
-ARG TORCH_CPU_INDEX_URL="https://download.pytorch.org/whl/cpu"
+ARG TORCH_CPU_INDEX_URL
 
 
 # See http://bugs.python.org/issue19846
@@ -145,6 +146,7 @@ RUN ${PIP} install --no-cache-dir -U \
     "opencv-python" \
     "pandas" \
     "boto3" \
+    "pyopenssl" \
     "cryptography" \
     "pytest" \
     "wheel" \
@@ -166,16 +168,6 @@ RUN HOME_DIR=/root \
  # conda leaves an empty /root/.cache/conda/notices.cache file which is not removed by conda clean -ya
  && rm -rf ${HOME_DIR}/.cache/conda
 
-# Neuron SDK components version numbers
-ARG NEURONX_COLLECTIVES_LIB_VERSION=2.36.0.0-b015ace79
-ARG NEURONX_RUNTIME_LIB_VERSION=2.36.8.0-bc66b3e06
-ARG NEURONX_TOOLS_VERSION=2.34.29.0-c71b80fa5
-
-ARG NEURONX_CC_VERSION=2.29.16866.0+afdc7c06
-ARG NKI_VERSION=0.8.0+44686950052.g5b291982
-ARG NEURON_AGENTIC_DEVELOPMENT_VERSION=1.5
-ARG LIBTORCH_NEURONX_LITE_VERSION=2.13.0.1.0.4452+284c23a0
-
 # GitHub repository and branch
 ARG GITHUB_REPO=https://github.com/vllm-project/vllm-neuron.git
 ARG GITHUB_REPO_BRANCH=v0.32.0.1.3.0
@@ -192,10 +184,29 @@ RUN --mount=type=secret,id=containers_github_ssh_key,target=/root/.ssh/id_ed2551
 FROM base AS repo-arm64
 ARG NEURON_APT_REPO
 ARG NEURON_PIP_REPO
-RUN --mount=type=secret,id=neuron_repo,required=true \
-    --mount=type=bind,from=private,source=vllm_aarch64.sh,target=/run/vllm_aarch64.sh,ro \
-    --mount=type=tmpfs,target=/run/vllm-build \
-    bash /run/vllm_aarch64.sh install
+ARG TORCH_CPU_INDEX_URL
+RUN --mount=type=secret,id=neuron_repo \
+    --mount=type=bind,source=neuron_aarch64_install.sh,target=/run/neuron_aarch64_install.sh \
+    --mount=type=tmpfs,target=/run/vllm-build <<'BASH'
+#!/bin/bash
+set -euo pipefail
+export TMPDIR=/run/vllm-build
+source /run/neuron_aarch64_install.sh
+
+neuron_configure_repo_auth /run/secrets/neuron_repo
+neuron_install_aarch64_apt aws-neuronx-runtime-lib aws-neuronx-collectives aws-neuronx-tools
+wheel_dir="$TMPDIR/wheels"
+neuron_download_aarch64_wheels "$wheel_dir" \
+    neuronx-cc libtorch-neuronx-lite nki neuron-agentic-development torch-xla
+PIP_CONFIG_FILE=/dev/null NETRC=/dev/null \
+    python3 -m pip --isolated --disable-pip-version-check --no-input download \
+    --no-cache-dir --no-deps --only-binary=:all: \
+    --index-url "$TORCH_CPU_INDEX_URL" --dest "$wheel_dir" 'torch==2.13.0+cpu'
+sha256sum "$wheel_dir"/torch-*.whl
+neuron_install_aarch64_wheels "$wheel_dir" --extra-index-url "$TORCH_CPU_INDEX_URL" \
+    /opt/vllm-neuron packaging
+git -C /opt/vllm-neuron rev-parse HEAD
+BASH
 
 FROM base AS sdk-base
 # Setting up APT and PIP repo for neuron artifacts
@@ -318,7 +329,16 @@ RUN --mount=type=secret,id=neuron_repo \
 
 FROM repo-${TARGETARCH} AS repo
 
-FROM runtime_deps AS prod
+FROM runtime_deps AS prod-amd64
+
+ARG NEURONX_COLLECTIVES_LIB_VERSION=2.36.0.0-b015ace79
+ARG NEURONX_RUNTIME_LIB_VERSION=2.36.8.0-bc66b3e06
+ARG NEURONX_TOOLS_VERSION=2.34.29.0-c71b80fa5
+
+ARG NEURONX_CC_VERSION=2.29.16866.0+afdc7c06
+ARG NKI_VERSION=0.8.0+44686950052.g5b291982
+ARG NEURON_AGENTIC_DEVELOPMENT_VERSION=1.5
+ARG LIBTORCH_NEURONX_LITE_VERSION=2.13.0.1.0.4452+284c23a0
 
 # Install Neuron components with specific versions
 RUN --mount=type=secret,id=neuron_repo \
@@ -363,6 +383,10 @@ RUN --mount=type=secret,id=neuron_repo \
  && ${PIP} uninstall -y triton \
  && rm -rf ~/.cache/pip/*
 
+FROM repo-arm64 AS prod-arm64
+
+FROM prod-${TARGETARCH} AS prod
+
 FROM ${BUILD_STAGE} AS final-base
 
 # Upgrade OS packages to latest versions
@@ -390,8 +414,6 @@ RUN test -f /opt/conda/lib/libomp.so
 # Load LLVM OpenMP before PyTorch initializes its worker pool.
 ENV LD_PRELOAD=/opt/conda/lib/libomp.so
 ENV KMP_INIT_AT_FORK=TRUE
-RUN --mount=type=bind,from=private,source=vllm_aarch64.sh,target=/run/vllm_aarch64.sh,ro \
-    bash /run/vllm_aarch64.sh verify
 
 FROM final-${TARGETARCH} AS final
 
