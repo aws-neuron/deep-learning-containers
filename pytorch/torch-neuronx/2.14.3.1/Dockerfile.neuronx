@@ -281,6 +281,7 @@ done
 rm -rf /root/.cache/pip /root/.cache/bazel /root/.cache/bazel-torch-neuronx /root/.cache/uv \
     /workspace/torch_neuronx/.venv /workspace/torch_neuronx/uv.lock
 BASH
+
 ENV PIP_CONSTRAINT=/etc/pip/constraints.txt
 
 FROM base AS sdk-base
