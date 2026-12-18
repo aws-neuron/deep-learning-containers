@@ -1,9 +1,15 @@
 ARG BUILD_STAGE=prod
 ARG TARGETARCH
+ARG PYTHON=python3.14
+ARG TORCH_CPU_INDEX_URL="https://download.pytorch.org/whl/cpu"
 
 FROM public.ecr.aws/docker/library/ubuntu:26.04 AS base-amd64
 LABEL com.amazonaws.ml.engines.sagemaker.dlc.arch.x86="true"
 
+# arm64: the torch aarch64 CPU wheel's OpenMP and OpenBLAS are not fork-safe, so a child forked
+# after CPU work can hang on its next CPU op (https://github.com/pytorch/pytorch/issues/17199).
+# Start CPU worker processes with spawn or forkserver (Python 3.14's default), e.g. DataLoader's
+# multiprocessing_context (https://docs.pytorch.org/docs/stable/data.html#multi-process-data-loading).
 FROM public.ecr.aws/docker/library/ubuntu:26.04 AS base-arm64
 LABEL com.amazonaws.ml.engines.sagemaker.dlc.arch.arm64="true"
 
@@ -20,14 +26,14 @@ LABEL com.amazonaws.ml.engines.sagemaker.dlc.device.neuron="true"
 LABEL com.amazonaws.ml.engines.sagemaker.dlc.python.py314="true"
 LABEL com.amazonaws.ml.engines.sagemaker.dlc.os.ubuntu26-04="true"
 LABEL com.amazonaws.ml.engines.sagemaker.dlc.job.training="true"
-LABEL com.amazonaws.ml.engines.sagemaker.dlc.framework.pytorch.2-14-0="true"
+LABEL com.amazonaws.ml.engines.sagemaker.dlc.framework.pytorch.2-14-3-1="true"
 
-ARG PYTHON=python3.14
+ARG PYTHON
 ARG PYTHON_VERSION=3.14.7
 ARG PIP=pip3
 ARG OMPI_VERSION=4.1.5
 ARG PYPI_SIMPLE_URL="https://pypi.org/simple/"
-ARG TORCH_CPU_INDEX_URL="https://download.pytorch.org/whl/cpu"
+ARG TORCH_CPU_INDEX_URL
 
 # Keep apt non-interactive so tzdata's timezone/region prompt can't stall the build
 ARG DEBIAN_FRONTEND=noninteractive
@@ -190,12 +196,13 @@ RUN HOME_DIR=/root \
 RUN curl -o /license.txt  https://aws-dlc-licenses.s3.amazonaws.com/pytorch-2.14/license.txt
 
 # Neuron SDK components
-ARG NEURONX_COLLECTIVES_LIB_VERSION=2.36.0.0-b015ace79
-ARG NEURONX_RUNTIME_LIB_VERSION=2.36.8.0-bc66b3e06
-ARG NEURONX_TOOLS_VERSION=2.34.29.0-c71b80fa5
+ARG NEURONX_COLLECTIVES_LIB_VERSION=2.36.15.0-8875d385c
+ARG NEURONX_RUNTIME_LIB_VERSION=2.36.47.0-16ab5d80c
+ARG NRTPY_VERSION=2.36.47+16ab5d80
+ARG NEURONX_TOOLS_VERSION=2.34.58.0-e55ceef94
 
-ARG NEURONX_CC_VERSION=2.29.16866.0+afdc7c06
-ARG NKI_VERSION=0.8.0+44686950052.g5b291982
+ARG NEURONX_CC_VERSION=2.29.40821.0+49bd17bc
+ARG NKI_VERSION=0.8.1+48175565016.gc1567cff
 ARG NEURON_AGENTIC_DEVELOPMENT_VERSION=1.5
 
 # Primary repo: torch-neuronx
@@ -233,10 +240,47 @@ FROM base AS repo-arm64
 ARG NEURON_APT_REPO
 ARG NEURON_PIP_REPO
 ARG PYTHON
-RUN --mount=type=secret,id=neuron_repo,required=true \
-    --mount=type=bind,from=private,source=pytorch_aarch64.sh,target=/run/pytorch_aarch64.sh,ro \
-    --mount=type=tmpfs,target=/run/pytorch-build \
-    bash /run/pytorch_aarch64.sh install
+ARG TORCH_CPU_INDEX_URL
+# Public builds omit the secret. Explicit repository hosts still apply.
+RUN --mount=type=secret,id=neuron_repo \
+    --mount=type=bind,source=neuron_aarch64_install.sh,target=/run/neuron_aarch64_install.sh \
+    --mount=type=tmpfs,target=/run/pytorch-build <<'BASH'
+#!/bin/bash
+set -euo pipefail
+export TMPDIR=/run/pytorch-build
+source /run/neuron_aarch64_install.sh
+
+neuron_configure_repo_auth /run/secrets/neuron_repo
+prereleases=()
+if [[ -v NEURON_REPO_AUTH_FILE ]]; then
+    prereleases=(--pre)
+fi
+
+neuron_install_aarch64_apt aws-neuronx-runtime-lib aws-neuronx-collectives aws-neuronx-tools
+wheel_dir="$TMPDIR/wheels"
+neuron_download_aarch64_wheels "$wheel_dir" "${prereleases[@]}" \
+    neuronx-cc nki nrtpy neuron-agentic-development
+cpu_torch='torch==2.14.0+cpu'
+PIP_CONFIG_FILE=/dev/null NETRC=/dev/null \
+    python3 -m pip --isolated --disable-pip-version-check --no-input download \
+    --no-cache-dir --no-deps --only-binary=:all: \
+    --index-url "$TORCH_CPU_INDEX_URL" --dest "$wheel_dir" "$cpu_torch"
+sha256sum "$wheel_dir"/torch-*.whl
+neuron_install_aarch64_wheels "$wheel_dir" packaging 'setuptools>=77.0.3' grpcio-tools
+mkdir -p /etc/pip
+printf '%s\n' "$cpu_torch" >/etc/pip/constraints.txt
+export PIP_CONSTRAINT=/etc/pip/constraints.txt
+cd /workspace/torch_neuronx
+python3 -m pip install --no-cache-dir --no-build-isolation -e .
+USE_BAZEL=1 PYTHON_VERSION="${PYTHON#python}" uv run python setup.py build_ext release
+python3 -m pip install --no-cache-dir -e /workspace/torchtitan_neuron
+USE_CPP=0 python3 -m pip install --no-cache-dir --no-deps --no-build-isolation -e /workspace/torchao_neuron
+for repository in /workspace/torch_neuronx /workspace/torchtitan_neuron /workspace/torchao_neuron; do
+    git -C "$repository" rev-parse HEAD
+done
+rm -rf /root/.cache/pip /root/.cache/bazel /root/.cache/bazel-torch-neuronx /root/.cache/uv \
+    /workspace/torch_neuronx/.venv /workspace/torch_neuronx/uv.lock
+BASH
 ENV PIP_CONSTRAINT=/etc/pip/constraints.txt
 
 FROM base AS sdk-base
@@ -286,9 +330,10 @@ RUN --mount=type=secret,id=neuron_repo \
    --extra-index-url ${TORCH_CPU_INDEX_URL} \
    neuronx-cc \
    nki \
+   nrtpy \
    neuron_agentic_development \
    -e . \
- && ./tools/build --python "${PYTHON#python}" \
+ && USE_BAZEL=1 PYTHON_VERSION="${PYTHON#python}" uv run python setup.py build_ext release \
  && rm -rf ~/.cache/pip/* ~/.cache/bazel ~/.cache/bazel-torch-neuronx ~/.cache/uv \
       /workspace/torch_neuronx/.venv /workspace/torch_neuronx/uv.lock
 
@@ -312,7 +357,7 @@ RUN cd /workspace/torchao_neuron \
 
 FROM repo-${TARGETARCH} AS repo
 
-FROM sdk-base AS prod
+FROM sdk-base AS prod-amd64
 
 # Install Neuron apt components with specific versions.
 RUN --mount=type=secret,id=neuron_repo \
@@ -348,9 +393,10 @@ RUN --mount=type=secret,id=neuron_repo \
    --extra-index-url ${TORCH_CPU_INDEX_URL} \
    neuronx-cc==$NEURONX_CC_VERSION \
    nki==$NKI_VERSION \
+   nrtpy==$NRTPY_VERSION \
    neuron_agentic_development==$NEURON_AGENTIC_DEVELOPMENT_VERSION \
    -e . \
- && ./tools/build --python "${PYTHON#python}" \
+ && USE_BAZEL=1 PYTHON_VERSION="${PYTHON#python}" uv run python setup.py build_ext release \
  && rm -rf ~/.cache/pip/* ~/.cache/bazel ~/.cache/bazel-torch-neuronx ~/.cache/uv \
       /workspace/torch_neuronx/.venv /workspace/torch_neuronx/uv.lock
 
@@ -371,8 +417,12 @@ RUN cd /workspace/torchtitan_neuron \
 RUN cd /workspace/torchao_neuron \
  && USE_CPP=0 ${PIP} install --no-cache-dir --no-deps --no-build-isolation -e . \
  && rm -rf ~/.cache/pip/*
+# The public ARM64 reference build resolves the published ARM64 packages.
+# The release pipeline qualifies and promotes the repo target on both architectures.
+FROM repo-arm64 AS prod-arm64
 
- 
+FROM prod-${TARGETARCH} AS prod
+
 FROM ${BUILD_STAGE} AS final
 
 # Prune build caches and requirements manifests.
