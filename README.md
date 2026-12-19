@@ -29,6 +29,8 @@ For detailed customization examples and best practices, refer to the [Neuron DLC
 
 ## Containers
 
+The Neuron SDK 2.34.1 image tags for JAX, Torch-neuronx, vLLM Neuron, vLLM Omni Neuron, and SGLang-Neuron each include x86_64 and aarch64 images. See the [known limitations for aarch64 hosts](https://awsdocs-neuron.readthedocs-hosted.com/en/latest/platforms/aarch64/aarch64-known-limits-ref.html#aarch64-known-limits-ref).
+
 ### pytorch-inference-neuron
 
 | Framework                                                                                                                              | Neuron Packages                 | Neuron SDK Version | Supported EC2 Instance Types | Python Version Options | ECR Public URL                                                                           | Other Packages    |
@@ -73,6 +75,7 @@ For detailed customization examples and best practices, refer to the [Neuron DLC
 
 | Framework                                                                                                                              | Neuron Packages                 | Neuron SDK Version | Supported EC2 Instance Types | Python Version Options | ECR Public URL                                                                           | Other Packages    |
 |----------------------------------------------------------------------------------------------------------------------------------------|---------------------------------|--------------------|------------------------------|------------------------|------------------------------------------------------------------------------------------|-------------------|
+| [JAX 0.11.2](https://github.com/aws-neuron/deep-learning-containers/blob/e008c242efc1cd8059c1c5d4fbaf71061e28559b/jax/training/0.11.2/Dockerfile.neuronx) | jax-neuronx, libneuronxla, nki, neuron_agentic_development | Neuron 2.34.1 | trn1,trn2,trn3,inf2 | 3.14 (py314) | public.ecr.aws/neuron/jax-training-neuronx:0.11.2-neuronx-py314-sdk2.34.1-ubuntu26.04 | jaxlib 0.11.2 |
 | [JAX 0.11.2](https://github.com/aws-neuron/deep-learning-containers/blob/2.34.0/jax/training/0.11.2/Dockerfile.neuronx) | jax-neuronx, libneuronxla, nki, neuron_agentic_development | Neuron 2.34.0 | trn1,trn2,trn3,inf2 | 3.14 (py314) | public.ecr.aws/neuron/jax-training-neuronx:0.11.2-neuronx-py314-sdk2.34.0-ubuntu26.04 | jaxlib 0.10 |
 | [JAX 0.10.0](https://github.com/aws-neuron/deep-learning-containers/blob/2.33.1/jax/training/0.10.0/Dockerfile.neuronx) | jax-neuronx, libneuronxla, nki, neuron_agentic_development | Neuron 2.33.1 | trn1,trn2,trn3,inf2 | 3.14 (py314) | public.ecr.aws/neuron/jax-training-neuronx:0.10.0-neuronx-py314-sdk2.33.1-ubuntu26.04 | jaxlib 0.10 |
 | [JAX 0.10.0](https://github.com/aws-neuron/deep-learning-containers/blob/2.33.0/jax/training/0.10.0/Dockerfile.neuronx) | jax-neuronx, libneuronxla, nki, neuron_agentic_development | Neuron 2.33.0 | trn1,trn2,trn3,inf2 | 3.14 (py314) | public.ecr.aws/neuron/jax-training-neuronx:0.10.0-neuronx-py314-sdk2.33.0-ubuntu26.04 | jaxlib 0.10 |
@@ -92,6 +95,7 @@ For detailed customization examples and best practices, refer to the [Neuron DLC
 
 | Framework | Neuron Packages | Neuron SDK Version | Supported EC2 Instance Types | Python Version Options | ECR Public URL |
 |-----------|-----------------|--------------------|------------------------------|------------------------|----------------|
+| [Torch-neuronx 2.14.3.1](https://github.com/aws-neuron/deep-learning-containers/blob/e008c242efc1cd8059c1c5d4fbaf71061e28559b/pytorch/torch-neuronx/2.14.3.1/Dockerfile.neuronx) | torch-neuronx, torchtitan-neuron, torchao-neuron, aws-neuronx-tools, nki, neuron_agentic_development | Neuron 2.34.1 | trn2,trn3 | 3.14 (py314) | public.ecr.aws/neuron/torch-neuronx:2.14.3.1-neuronx-py314-sdk2.34.1-ubuntu26.04 |
 | [Torch-neuronx 2.14.3.1](https://github.com/aws-neuron/deep-learning-containers/blob/2.34.0/pytorch/torch-neuronx/2.14.3.1/Dockerfile.neuronx) | torch-neuronx, torchtitan-neuron, torchao-neuron, aws-neuronx-tools, nki, neuron_agentic_development | Neuron 2.34.0 | trn2,trn3 | 3.14 (py314) | public.ecr.aws/neuron/torch-neuronx:2.14.3.1-neuronx-py314-sdk2.34.0-ubuntu26.04 |
 | [Torch-neuronx 2.14.0](https://github.com/aws-neuron/deep-learning-containers/blob/2.33.1/pytorch/torch-neuronx/2.14.0/Dockerfile.neuronx) | torch-neuronx, torchtitan-neuron, aws-neuronx-tools, nki, neuron_agentic_development | Neuron 2.33.1 | trn2,trn3 | 3.14 (py314) | public.ecr.aws/neuron/torch-neuronx:2.14.0-neuronx-py314-sdk2.33.1-ubuntu26.04 |
 | [Torch-neuronx 2.14](https://github.com/aws-neuron/deep-learning-containers/blob/2.33.0/pytorch/torch-neuronx/2.14.0/Dockerfile.neuronx) | torch-neuronx, torchtitan-neuron, aws-neuronx-tools, nki, neuron_agentic_development | Neuron 2.33.0 | trn2,trn3 | 3.14 (py314) | public.ecr.aws/neuron/torch-neuronx:2.14.0-neuronx-py314-sdk2.33.0-ubuntu26.04 |
@@ -100,6 +104,7 @@ For detailed customization examples and best practices, refer to the [Neuron DLC
 
 | Framework                                                                                                                              | Neuron Packages                                       | Neuron SDK Version | Supported EC2 Instance Types | Python Version Options | ECR Public URL                                                                            |
 |----------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------|--------------------|------------------------------|------------------------|-------------------------------------------------------------------------------------------|
+| [vLLM Neuron 0.32.0.1.4.0](https://github.com/aws-neuron/deep-learning-containers/blob/e008c242efc1cd8059c1c5d4fbaf71061e28559b/vllm/inference/0.32.0.1.4.0/Dockerfile.neuronx) | vllm-neuron, libtorch-neuronx-lite, aws-neuronx-tools, nki, neuron_agentic_development | Neuron 2.34.1 | trn2,trn3 | 3.14 (py314) | public.ecr.aws/neuron/pytorch-inference-vllm-neuronx:0.32.0.1.4.0-neuronx-py314-sdk2.34.1-ubuntu26.04 |
 | [VLLM 0.32.0.1.3.0](https://github.com/aws-neuron/deep-learning-containers/blob/2.34.0/vllm/inference/0.32.0.1.3.0/Dockerfile.neuronx) | vllm-neuron, libtorch-neuronx-lite, aws-neuronx-tools, nki, neuron_agentic_development | Neuron 2.34.0 | trn2,trn3 | 3.14 (py314) | public.ecr.aws/neuron/pytorch-inference-vllm-neuronx:0.32.0.1.3.0-neuronx-py314-sdk2.34.0-ubuntu26.04 |
 | [VLLM 0.29.0.1.2.0](https://github.com/aws-neuron/deep-learning-containers/blob/2.33.1/vllm/inference/0.29.0.1.2.0/Dockerfile.neuronx) | vllm-neuron, libtorch-neuronx-lite, aws-neuronx-tools, nki, neuron_agentic_development | Neuron 2.33.1 | trn2,trn3 | 3.14 (py314) | public.ecr.aws/neuron/pytorch-inference-vllm-neuronx:0.29.0.1.2.0-neuronx-py314-sdk2.33.1-ubuntu26.04 |
 | [VLLM 0.29.0](https://github.com/aws-neuron/deep-learning-containers/blob/2.33.0/vllm/inference/0.29.0.1.2.0/Dockerfile.neuronx) | vllm-neuron, libtorch-neuronx-lite, aws-neuronx-tools, nki, neuron_agentic_development | Neuron 2.33.0 | trn2,trn3 | 3.13 (py314) | public.ecr.aws/neuron/pytorch-inference-vllm-neuronx:0.29.0.1.2.0-neuronx-py314-sdk2.33.0-ubuntu26.04 |
@@ -120,12 +125,23 @@ For detailed customization examples and best practices, refer to the [Neuron DLC
 
 ### vllm-omni-inference-neuronx
 
+For Neuron SDK 2.34.1, validation of vLLM Omni Neuron on Trn3 Gen2 instances (`trn3en.24xlarge`) is ongoing.
+
 | Framework | Neuron Packages | Neuron SDK Version | Supported EC2 Instance Types | Python Version Options | ECR Public URL |
 |-----------|-----------------|--------------------|------------------------------|------------------------|----------------|
+| [vLLM Omni Neuron 0.32.0.0.4.0](https://github.com/aws-neuron/deep-learning-containers/blob/e008c242efc1cd8059c1c5d4fbaf71061e28559b/vllm-omni/inference/0.32.0.0.4.0/Dockerfile.neuronx) | vllm-omni-neuron, vllm-neuron, libtorch-neuronx-lite, aws-neuronx-tools, nki, neuron_agentic_development | Neuron 2.34.1 | trn2,trn3 | 3.13 (py313) | public.ecr.aws/neuron/pytorch-inference-vllm-omni-neuronx:0.32.0.0.4.0-neuronx-py313-sdk2.34.1-ubuntu26.04 |
 | [VLLM-Omni 0.32.0.0.3.0](https://github.com/aws-neuron/deep-learning-containers/blob/2.34.0/vllm-omni/inference/0.32.0.0.3.0/Dockerfile.neuronx) | vllm-omni-neuron, vllm-neuron, libtorch-neuronx-lite, aws-neuronx-tools, nki, neuron_agentic_development | Neuron 2.34.0 | trn2,trn3 | 3.13 (py313) | public.ecr.aws/neuron/pytorch-inference-vllm-omni-neuronx:0.32.0.0.3.0-neuronx-py313-sdk2.34.0-ubuntu26.04 |
 | [VLLM-Omni 0.29.0.0.2.0](https://github.com/aws-neuron/deep-learning-containers/blob/2.33.1/vllm-omni/inference/0.29.0.0.2.0/Dockerfile.neuronx) | vllm-omni-neuron, vllm-neuron, libtorch-neuronx-lite, aws-neuronx-tools, nki, neuron_agentic_development | Neuron 2.33.1 | trn2,trn3 | 3.13 (py313) | public.ecr.aws/neuron/pytorch-inference-vllm-omni-neuronx:0.29.0.0.2.0-neuronx-py313-sdk2.33.1-ubuntu26.04 |
 | [VLLM-Omni 0.29.0.0.2.0](https://github.com/aws-neuron/deep-learning-containers/blob/2.33.0/vllm-omni/inference/0.29.0.0.2.0/Dockerfile.neuronx) | vllm-omni-neuron, vllm-neuron, libtorch-neuronx-lite, aws-neuronx-tools, nki, neuron_agentic_development | Neuron 2.33.0 | trn2,trn3 | 3.13 (py313) | public.ecr.aws/neuron/pytorch-inference-vllm-omni-neuronx:0.29.0.0.2.0-neuronx-py313-sdk2.33.0-ubuntu26.04 |
 | [VLLM-Omni 0.24.0.1.1.0](https://github.com/aws-neuron/deep-learning-containers/blob/2.32.0/vllm-omni/inference/0.24.0.1.1.0/Dockerfile.neuronx) | vllm-omni-neuron, vllm-neuron, libtorch-neuronx-lite, aws-neuronx-tools, nki, neuron_agentic_development | Neuron 2.32.0 | trn2,trn3 | 3.13 (py313) | public.ecr.aws/neuron/pytorch-inference-vllm-omni-neuronx:0.24.0.1.1.0-neuronx-py313-sdk2.32.0-ubuntu24.04 |
+
+### sglang-inference-neuron
+
+[SGLang-Neuron](https://awsdocs-neuron.readthedocs-hosted.com/en/latest/sglang-neuron/index.html) is in public preview.
+
+| Framework | Neuron Packages | Neuron SDK Version | Supported EC2 Instance Types | Python Version Options | ECR Public URL |
+|-----------|-----------------|--------------------|------------------------------|------------------------|----------------|
+| [SGLang-Neuron 0.2.0](https://github.com/aws-neuron/deep-learning-containers/blob/e008c242efc1cd8059c1c5d4fbaf71061e28559b/sglang/inference/0.2.0/Dockerfile.neuronx) | sglang-neuron, torch-neuronx, aws-neuronx-tools, nki, neuron_agentic_development | Neuron 2.34.1 | trn2,trn3 | 3.14 (py314) | public.ecr.aws/neuron/pytorch-inference-sglang-neuron:0.2.0-neuronx-py314-sdk2.34.1-ubuntu26.04 |
 
 ## Security
 
