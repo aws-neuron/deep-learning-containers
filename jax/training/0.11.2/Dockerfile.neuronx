@@ -1,6 +1,13 @@
 ARG BUILD_STAGE=prod
+ARG PYPI_SIMPLE_URL="https://pypi.org/simple/"
 
-FROM public.ecr.aws/docker/library/ubuntu:26.04 AS base
+FROM public.ecr.aws/docker/library/ubuntu:26.04 AS base-amd64
+LABEL com.amazonaws.ml.engines.sagemaker.dlc.arch.x86="true"
+
+FROM public.ecr.aws/docker/library/ubuntu:26.04 AS base-arm64
+LABEL com.amazonaws.ml.engines.sagemaker.dlc.arch.arm64="true"
+
+FROM base-${TARGETARCH} AS base
 
 LABEL dlc_major_version="1"
 LABEL maintainer="Amazon AI"
@@ -10,11 +17,10 @@ LABEL org.opencontainers.image.description="AWS Neuron Deep Learning Container f
 # SageMaker DLC identification labels. Read by SageMaker/JumpStart tooling to
 # identify the container's accelerator, framework, runtime, and OS.
 LABEL com.amazonaws.ml.engines.sagemaker.dlc.device.neuron="true"
-LABEL com.amazonaws.ml.engines.sagemaker.dlc.arch.x86="true"
 LABEL com.amazonaws.ml.engines.sagemaker.dlc.python.py314="true"
 LABEL com.amazonaws.ml.engines.sagemaker.dlc.os.ubuntu26-04="true"
 LABEL com.amazonaws.ml.engines.sagemaker.dlc.job.training="true"
-LABEL com.amazonaws.ml.engines.sagemaker.dlc.framework.jax.0-10-0="true"
+LABEL com.amazonaws.ml.engines.sagemaker.dlc.framework.jax.0-11-2="true"
 
 # Keep apt non-interactive so tzdata's timezone/region prompt can't stall the build
 ARG DEBIAN_FRONTEND=noninteractive
@@ -22,7 +28,7 @@ ARG PYTHON=python3.14
 ARG PYTHON_VERSION=3.14.7
 ARG PIP=pip3
 ARG OMPI_VERSION=4.1.5
-ARG PYPI_SIMPLE_URL="https://pypi.org/simple/"
+ARG PYPI_SIMPLE_URL
 
 # Python won’t try to write .pyc or .pyo files on the import of source modules
 # Force stdin, stdout and stderr to be totally unbuffered. Good for logging
@@ -118,7 +124,7 @@ RUN wget -q https://www.python.org/ftp/python/$PYTHON_VERSION/Python-$PYTHON_VER
  && rm -rf ~/.cache/pip/*
 
 # Install AWS CLI
-RUN curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip" \
+RUN curl -fL "https://awscli.amazonaws.com/awscli-exe-linux-$(uname -m).zip" -o "awscliv2.zip" \
  && unzip awscliv2.zip \
  && ./aws/install \
  && rm -rf awscliv2.zip aws
@@ -170,9 +176,34 @@ RUN HOME_DIR=/root \
  && rm -rf ${HOME_DIR}/oss_compliance* \
  && rm -rf /tmp/tmp*
 
-# Setting up APT and PIP repo for neuron artifacts
+FROM base AS repo-arm64
+ARG NEURON_APT_REPO
+ARG NEURON_PIP_REPO
+ARG PYPI_SIMPLE_URL
+RUN --mount=type=secret,id=neuron_repo \
+    --mount=type=bind,source=neuron_aarch64_install.sh,target=/run/neuron_aarch64_install.sh \
+    --mount=type=tmpfs,target=/run/jax-build <<'BASH'
+#!/bin/bash
+set -euo pipefail
+export TMPDIR=/run/jax-build
+source /run/neuron_aarch64_install.sh
+
+neuron_configure_repo_auth /run/secrets/neuron_repo
+neuron_install_aarch64_apt aws-neuronx-runtime-lib aws-neuronx-collectives aws-neuronx-tools
+wheel_dir="$TMPDIR/wheels"
+neuron_download_aarch64_wheels "$wheel_dir" \
+    jax-neuronx libneuronxla neuronx-cc nki nrtpy neuron-agentic-development
+neuron_install_aarch64_wheels "$wheel_dir" --only-binary=:all: jax==0.11.2 jaxlib==0.11.2 packaging
+plugin="$(python3 -c 'from importlib.metadata import distribution; print(distribution("libneuronxla").locate_file("libneuronxla/libneuronpjrt.so"))')"
+LC_ALL=C readelf -h "$plugin" | grep -E '^[[:space:]]*Machine:[[:space:]]+AArch64[[:space:]]*$'
+python3 -m pip check
+BASH
+
+FROM base AS sdk-base
 ARG NEURON_APT_REPO=apt.repos.neuron.amazonaws.com
 ARG NEURON_PIP_REPO=pip.repos.neuron.amazonaws.com
+
+# Setting up APT and PIP repo for neuron artifacts
 RUN --mount=type=secret,id=neuron_repo \
     mkdir -p /etc/apt/keyrings \
  && echo "deb [signed-by=/etc/apt/keyrings/neuron.gpg] https://${NEURON_APT_REPO} jammy main" > /etc/apt/sources.list.d/neuron.list \
@@ -180,16 +211,18 @@ RUN --mount=type=secret,id=neuron_repo \
  && curl $([ -n "${NEURON_REPO_CRED}" ] && echo "-u ${NEURON_REPO_CRED}") --retry 3 --retry-delay 1 --retry-all-errors -fSL "https://${NEURON_APT_REPO}/GPG-PUB-KEY-AMAZON-AWS-NEURON.PUB" | gpg --dearmor > /etc/apt/keyrings/neuron.gpg
 
 # Neuron SDK components version numbers
-ARG NEURONX_RUNTIME_LIB_VERSION=2.36.8.0-bc66b3e06
-ARG NEURONX_COLLECTIVES_LIB_VERSION=2.36.0.0-b015ace79
-ARG NEURONX_TOOLS_VERSION=2.34.29.0-c71b80fa5
+ARG NEURONX_RUNTIME_LIB_VERSION=2.36.47.0-16ab5d80c
+ARG NRTPY_VERSION=2.36.47+16ab5d80
+ARG NEURONX_COLLECTIVES_LIB_VERSION=2.36.15.0-8875d385c
+ARG NEURONX_TOOLS_VERSION=2.34.58.0-e55ceef94
 
-ARG NEURONX_CC_VERSION=2.29.16866.0+afdc7c06
-ARG NEURONX_JAX_TRAINING_VERSION=0.11.2.1.0.15910+3e4f5b5c
-ARG NKI_VERSION=0.8.0+44686950052.g5b291982
+ARG NEURONX_CC_VERSION=2.29.40821.0+49bd17bc
+ARG NEURONX_JAX_TRAINING_VERSION=0.11.2.1.0.16543+3e4f5b5c
+ARG LIBNEURONXLA_VERSION=3.0.14080.0+c36166a1
+ARG NKI_VERSION=0.8.1+48175565016.gc1567cff
 ARG NEURON_AGENTIC_DEVELOPMENT_VERSION=1.5
 
-FROM base AS repo
+FROM sdk-base AS repo-amd64
 
 # Install Neuron components from the apt and pip repos (latest versions)
 RUN --mount=type=secret,id=neuron_repo \
@@ -209,24 +242,30 @@ RUN --mount=type=secret,id=neuron_repo \
  && apt-get clean \
  && rm -f /etc/apt/auth.conf.d/neuron.conf
 
-RUN --mount=type=secret,id=neuron_repo \
+RUN --mount=type=secret,id=neuron_repo --mount=type=tmpfs,target=/run/neuron-wheels \
     PIP_REPO_URL="https://${NEURON_PIP_REPO}" \
  && if [ -s /run/secrets/neuron_repo ]; then \
       CRED="$(cat /run/secrets/neuron_repo)"; \
       ENC="$(printf '%s' "$CRED" | python3 -c 'import urllib.parse,sys; u,p=sys.stdin.read().split(":",1); print(urllib.parse.quote(u,safe="")+":"+urllib.parse.quote(p,safe=""))')"; \
       PIP_REPO_URL="https://${ENC}@${NEURON_PIP_REPO}"; \
     fi \
- && ${PIP} install --no-cache-dir --force-reinstall \
-   --index-url ${PIP_REPO_URL} \
-   --extra-index-url ${PYPI_SIMPLE_URL} \
-   --trusted-host ${NEURON_PIP_REPO} \
+ && export PIP_CONFIG_FILE=/dev/null NETRC=/dev/null \
+ && ${PIP} --isolated download --no-cache-dir --no-deps --only-binary=:all: \
+   --index-url "${PIP_REPO_URL}" --dest /run/neuron-wheels \
    neuronx-cc \
    jax-neuronx \
+   libneuronxla \
    nki \
+   nrtpy \
    neuron_agentic_development \
- && rm -rf ~/.cache/pip/*
+ && ${PIP} --isolated install --no-cache-dir --force-reinstall --break-system-packages \
+   --index-url "${PYPI_SIMPLE_URL}" /run/neuron-wheels/* jax==0.11.2 jaxlib==0.11.2
 
-FROM base AS prod
+FROM repo-${TARGETARCH} AS repo
+
+FROM repo-arm64 AS prod-arm64
+
+FROM sdk-base AS prod-amd64
 
 # Install Neuron components from the apt and pip repos
 RUN --mount=type=secret,id=neuron_repo \
@@ -246,22 +285,26 @@ RUN --mount=type=secret,id=neuron_repo \
  && apt-get clean \
  && rm -f /etc/apt/auth.conf.d/neuron.conf
 
-RUN --mount=type=secret,id=neuron_repo \
+RUN --mount=type=secret,id=neuron_repo --mount=type=tmpfs,target=/run/neuron-wheels \
     PIP_REPO_URL="https://${NEURON_PIP_REPO}" \
  && if [ -s /run/secrets/neuron_repo ]; then \
       CRED="$(cat /run/secrets/neuron_repo)"; \
       ENC="$(printf '%s' "$CRED" | python3 -c 'import urllib.parse,sys; u,p=sys.stdin.read().split(":",1); print(urllib.parse.quote(u,safe="")+":"+urllib.parse.quote(p,safe=""))')"; \
       PIP_REPO_URL="https://${ENC}@${NEURON_PIP_REPO}"; \
     fi \
- && ${PIP} install --no-cache-dir --force-reinstall \
-   --index-url ${PIP_REPO_URL} \
-   --trusted-host ${NEURON_PIP_REPO} \
-   --extra-index-url ${PYPI_SIMPLE_URL} \
+ && export PIP_CONFIG_FILE=/dev/null NETRC=/dev/null \
+ && ${PIP} --isolated download --no-cache-dir --no-deps --only-binary=:all: \
+   --index-url "${PIP_REPO_URL}" --dest /run/neuron-wheels \
    neuronx-cc==$NEURONX_CC_VERSION \
    jax-neuronx==$NEURONX_JAX_TRAINING_VERSION \
+   libneuronxla==$LIBNEURONXLA_VERSION \
    nki==$NKI_VERSION \
+   nrtpy==$NRTPY_VERSION \
    neuron_agentic_development==$NEURON_AGENTIC_DEVELOPMENT_VERSION \
- && rm -rf ~/.cache/pip/*
+ && ${PIP} --isolated install --no-cache-dir --force-reinstall --break-system-packages \
+   --index-url "${PYPI_SIMPLE_URL}" /run/neuron-wheels/*
+
+FROM prod-${TARGETARCH} AS prod
 
 FROM ${BUILD_STAGE} AS final
 
