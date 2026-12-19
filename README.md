@@ -29,7 +29,7 @@ For detailed customization examples and best practices, refer to the [Neuron DLC
 
 ## Containers
 
-The five Neuron SDK 2.34.1 tags below support both x86_64 and aarch64 hosts through multi-architecture image tags. See the [Neuron 2.34.1 release notes](https://awsdocs-neuron.readthedocs-hosted.com/en/latest/release-notes/2.34.1.html) for Trn3 Gen2 support and known limits.
+The Neuron SDK 2.34.1 image tags for JAX, Torch-neuronx, vLLM Neuron, vLLM Omni Neuron, and SGLang-Neuron each include x86_64 and aarch64 images. See the [known limitations for aarch64 hosts](https://awsdocs-neuron.readthedocs-hosted.com/en/latest/platforms/aarch64/aarch64-known-limits-ref.html#aarch64-known-limits-ref).
 
 ### pytorch-inference-neuron
 
